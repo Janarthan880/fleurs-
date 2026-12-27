@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bouquet ASCII 3D</title>
+<style>
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0d0b14;overflow:hidden}
+  pre{margin:0;font-family:"Courier New",monospace;font-weight:bold;line-height:1;font-size:min(1.02vw,.93vh);color:#fff;cursor:grab;touch-action:none;user-select:none}
+</style>
+</head>
+<body>
+<pre id="ecran"></pre>
+<script>
+const W = 160, H = 104, PI = Math.PI;
+const points = [];
+
+function add(p, n, couleur, motif) { points.push({p, n, couleur, motif}); }
+const norm = v => { const l = Math.hypot(...v) || 1; return v.map(x => x / l); };
+const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+
+function melange(a, b, q) {
+  const x = parseInt(a.slice(1), 16), y = parseInt(b.slice(1), 16);
+  return "#" + [16, 8, 0].map(d => Math.round(((x>>d)&255)*(1-q) + ((y>>d)&255)*q).toString(16).padStart(2, "0")).join("");
+}
+
+// Repère d'une fleur orientée selon "axe"
+function repere(c, axe) {
+  const a = norm(axe), u = norm(cross(a, [0, 0, 1])), v = cross(a, u);
+  return (x, y, z) => [0,1,2].map(i => c[i] + u[i]*x + v[i]*y + a[i]*z);
+}
+
+// Un pétale : part du coeur dans la direction "th"
+// rayon(t) = écartement, haut(t) = hauteur, large(t) = demi-largeur
+function petale(F, th, rayon, haut, large, couleur, marque) {
+  const co = Math.cos(th), si = Math.sin(th);
+  const pos = (t, s) => {
+    const r = rayon(t), l = large(t) * s, h = haut(t) + Math.abs(s) * large(t) * 0.25;
+    return F(co*r - si*l, si*r + co*l, h);
+  };
+  for (let t = 0; t <= 1; t += 0.015)
+    for (let s = -1; s <= 1; s += 0.06) {
+      const q = Math.min(t, 0.98);
+      const p = pos(t, s), o = pos(q, s), a = pos(q + 0.01, s), b = pos(q, s + 0.05);
+      const n = norm(cross([0,1,2].map(i => a[i]-o[i]), [0,1,2].map(i => b[i]-o[i])));
+      const m = marque && marque(t, s);
+      const bord = Math.abs(s) > 0.93 || t > 0.975;
+      add(p, n, bord ? melange(couleur, "#ffffff", 0.45) : m ? m[0] : couleur, bord ? null : m ? m[1] : null);
+    }
+}
+
+function filament(F, th, r, h, couleur, bout, motif) {
+  for (let t = 0; t <= 1; t += 0.01)
+    add(F(Math.cos(th)*r*t*t, Math.sin(th)*r*t*t, h*t), [0,0,1], couleur, "|");
+  for (let k = 0; k < 40; k++)
+    add(F(Math.cos(th)*r + Math.cos(k)*0.035, Math.sin(th)*r + Math.sin(k)*0.035, h + (k%5)*0.008), [0,0,1], bout, motif);
+}
+
+// Tulipe violette : une coupe de 6 pétales
+function tulipe(c, axe, couleur) {
+  const F = repere(c, axe);
+  for (let i = 0; i < 6; i++) {
+    const dehors = i % 2 ? 1 : 0.86;
+    petale(F, i*PI/3,
+      t => (0.04 + 0.27*Math.sin(t*PI*0.72)) * dehors,
+      t => t * 0.62,
+      t => 0.2 * Math.pow(Math.sin(PI*(0.1 + t*0.9)), 0.6),
+      i % 2 ? couleur : "#7b2cbf",
+      (t, s) => Math.abs(s) < 0.05 && t < 0.8 ? ["#c77dff", ":"] : null);
+  }
+}
+
+// Lys : 6 longs pétales pointus et recourbés, avec étamines
+function lys(c, axe) {
+  const F = repere(c, axe);
+  for (let i = 0; i < 6; i++)
+    petale(F, i*PI/3 + 0.2,
+      t => 0.05 + 0.72*t,
+      t => 0.5*Math.sin(t*PI*0.68),
+      t => (i % 2 ? 0.17 : 0.12) * Math.sin(PI*(0.04 + t*0.96)),
+      "#fff6fb",
+      (t, s) => Math.abs(s) < 0.09 && t < 0.75 ? ["#ff8fc8", "="]
+        : t < 0.55 && Math.sin(t*90)*Math.sin(s*17) > 0.75 ? ["#d63384", "o"] : null);
+  for (let i = 0; i < 6; i++) filament(F, i*PI/3 + 0.7, 0.24, 0.62, "#b7e4a0", "#ff9f1c", "@");
+  filament(F, 0, 0.05, 0.75, "#b7e4a0", "#b7e4a0", "O");
+}
+
+// Orchidée : 3 sépales fins, 2 pétales larges et un labelle
+function orchidee(c, axe) {
+  const F = repere(c, axe);
+  const feuillet = (th, long, large, couleur, marque) => petale(F, th,
+    t => 0.03 + long*t, t => 0.14*t*t,
+    t => large * Math.sqrt(Math.max(0, Math.sin(PI*t))), couleur, marque);
+  const veines = (t, s) => t < 0.85 && Math.abs(Math.sin(s*9)) < 0.15 ? ["#8e2c8f", ":"] : null;
+  for (const th of [PI/2, PI*7/6, PI*11/6]) feuillet(th, 0.55, 0.14, "#e0aaff", veines);
+  for (const th of [0.1, PI - 0.1]) feuillet(th, 0.54, 0.27, "#f3c4fb", veines);
+  petale(F, -PI/2,
+    t => 0.04 + 0.36*t, t => 0.3*Math.sin(t*PI*0.8),
+    t => 0.07 + 0.11*Math.sin(t*PI*2.2)**2 * (t < 0.97), "#c9184a",
+    (t, s) => t < 0.3 ? ["#ffd60a", "#"] : null);
+  filament(F, PI/2, 0.05, 0.22, "#ffffff", "#ffffff", "@");
+}
+
+// Une tige courbe + une feuille
+function tige(fin) {
+  const debut = [0, -1.1, 0];
+  for (let t = 0; t <= 1; t += 0.003) {
+    add([debut[0] + fin[0]*t*t, debut[1] + (fin[1]-debut[1])*t, debut[2] + fin[2]*t*t], [0,0,1], "#4caf50");
+  }
+}
+function feuille(base, dir, long) {
+  const d = norm(dir), c = norm(cross(d, [0,1,0])), n = norm(cross(c, d));
+  for (let t = 0; t <= 1; t += 0.012)
+    for (let s = -1; s <= 1; s += 0.05) {
+      const larg = Math.sin(PI*t) * long * 0.22 * s;
+      add([0,1,2].map(i => base[i] + d[i]*t*long + c[i]*larg), n, "#66bb6a", Math.abs(s) < 0.05 || (Math.abs(s) < 0.8 && (t*7 - Math.abs(s)*1.5 + 2) % 1 < 0.12) ? "'" : null);
+    }
+}
+
+// Les fleurs : un lys au centre, orchidées et tulipes autour
+const vers = p => [p[0]*0.9, 0.7, p[2]*0.9 + 0.55];
+function pose(type, p) {
+  tige(p);
+  if (type === "lys") lys(p, vers(p));
+  else if (type === "orchidee") orchidee(p, [p[0], 0.55, p[2] + 0.01]);
+  else tulipe(p, [p[0]*0.45, 1, p[2]*0.45 + 0.01], "#9d4edd");
+}
+pose("lys", [0, 1.3, 0]);
+["tulipe", "orchidee", "tulipe", "orchidee", "tulipe", "orchidee"].forEach((type, i) => {
+  const a = i * PI / 3 + 0.3, r = 1.15;
+  pose(type, [Math.cos(a)*r, type === "tulipe" ? 0.8 : 0.7, Math.sin(a)*r]);
+});
+for (let i = 0; i < 9; i++) {
+  const a = i * 2*PI/9 + 0.3;
+  feuille([Math.cos(a)*0.3, 0.05, Math.sin(a)*0.3], [Math.cos(a), 0.45, Math.sin(a)], 0.95);
+}
+
+// Le papier (un cône) et le ruban
+for (let y = -1.75; y <= 0.25; y += 0.012) {
+  for (let t = 0; t < 2*PI; t += 0.012) {
+    const bord = y > 0.05 && Math.sin(t*8) < (y - 0.15)*8;
+    if (bord) continue;
+    const ruban = Math.abs(y + 1.05) < 0.1;
+    const r = ruban ? 0.29 : y < -1.05 ? 0.25 + (-1.05 - y)*0.25 : 0.25 + (y + 1.05)*0.55;
+    const pli = Math.sin(t*12) > 0.7 ? "#c9a27e" : "#e6c59f";
+    add([Math.cos(t)*r, y, Math.sin(t)*r], norm([Math.cos(t), -0.4, Math.sin(t)]), ruban ? "#e63946" : pli);
+  }
+}
+// Le noeud
+for (const cote of [-1, 1])
+  for (let t = 0; t < 2*PI; t += 0.015) {
+    add([cote*(0.22 + 0.22*Math.cos(t)), -1.05 + 0.13*Math.sin(t), 0.34], [0,0,1], "#ff2e43");
+    const s = t / (2*PI);
+    add([cote*s*0.35, -1.05 - s*0.55, 0.34 + s*0.15], [0,0,1], "#ff2e43");
+  }
+
+const lumiere = norm([-0.4, 0.6, 0.7]);
+const LETTRES = ".,-~:;=!*#$@";
+
+const teinte = {};
+function rendu(angle, incl) {
+  const car = Array(W*H).fill(" "), col = Array(W*H).fill(""), z = Array(W*H).fill(-Infinity);
+  const ca = Math.cos(angle), sa = Math.sin(angle), ci = Math.cos(incl), si = Math.sin(incl);
+  const tourne = ([x, y, d]) => {
+    const x1 = x*ca + d*sa, z1 = -x*sa + d*ca;
+    return [x1, y*ci - z1*si, y*si + z1*ci];
+  };
+  for (const {p, n, couleur, motif} of points) {
+    const [x, y, d] = tourne(p);
+    const k = 7 / (7 - d);
+    const px = Math.round(W/2 + x*k*38), py = Math.round(H/2 + 1 - y*k*22.3);
+    if (px < 0 || px >= W || py < 0 || py >= H) continue;
+    const i = py*W + px;
+    if (d <= z[i]) continue;
+    z[i] = d;
+    const nr = tourne(n);
+    const l = Math.abs(nr[0]*lumiere[0] + nr[1]*lumiere[1] + nr[2]*lumiere[2]);
+    car[i] = motif || LETTRES[Math.min(LETTRES.length-1, Math.floor(2 + l*10))];
+    const niveau = Math.round(l*2), cle = couleur + niveau;
+    col[i] = teinte[cle] || (teinte[cle] = melange("#0d0b14", couleur, 0.7 + 0.15*niveau));
+  }
+  return {car, col};
+}
+
+if (typeof document !== "undefined") {
+  const ecran = document.getElementById("ecran");
+  let angle = 0, incl = 0.55, glisse = null;
+  ecran.onpointerdown = e => { glisse = [e.clientX, e.clientY]; ecran.setPointerCapture(e.pointerId); };
+  ecran.onpointerup = ecran.onpointercancel = () => glisse = null;
+  ecran.onpointermove = e => {
+    if (!glisse) return;
+    angle += (e.clientX - glisse[0]) * 0.01;
+    incl = Math.max(-0.3, Math.min(1.2, incl + (e.clientY - glisse[1]) * 0.005));
+    glisse = [e.clientX, e.clientY];
+  };
+  let avant = 0;
+  requestAnimationFrame(function boucle(t) {
+    if (!glisse) angle += Math.min(t - avant, 50) * 0.0008;
+    avant = t;
+    const {car, col} = rendu(angle, incl);
+    let html = "", courant = "";
+    for (let i = 0; i < W*H; i++) {
+      if (i && i % W === 0) html += "\n";
+      if (col[i] && col[i] !== courant) {
+        html += (courant ? "</span>" : "") + '<span style="color:' + col[i] + '">';
+        courant = col[i];
+      }
+      html += car[i];
+    }
+    ecran.innerHTML = html + (courant ? "</span>" : "");
+    requestAnimationFrame(boucle);
+  });
+}
+</script>
+</body>
+</html>
